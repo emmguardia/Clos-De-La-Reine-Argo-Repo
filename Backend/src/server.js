@@ -2411,6 +2411,70 @@ app.get('/api/admin/verify', authenticateAdmin, async (req, res) => {
   }
 });
 
+// Visites du site : lues dans Umami via un lien de partage en lecture seule
+// (UMAMI_SHARE_ID, scellé). Le jeton de partage est gardé 30 min en mémoire.
+const UMAMI_URL = (process.env.UMAMI_URL || 'https://umami.zenixweb.fr').replace(/\/$/, '');
+let umamiShare = null;
+
+async function umamiGet(pathname, params) {
+  const shareId = process.env.UMAMI_SHARE_ID;
+  if (!shareId) throw new Error('UMAMI_SHARE_ID manquant');
+  if (!umamiShare || umamiShare.expires < Date.now()) {
+    const r = await fetch(`${UMAMI_URL}/api/share/${encodeURIComponent(shareId)}`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`Umami share ${r.status}`);
+    const { websiteId, token } = await r.json();
+    umamiShare = { websiteId, token, expires: Date.now() + 30 * 60 * 1000 };
+  }
+  const url = `${UMAMI_URL}/api/websites/${umamiShare.websiteId}${pathname}?${new URLSearchParams(params)}`;
+  const r = await fetch(url, { headers: { 'x-umami-share-token': umamiShare.token }, signal: AbortSignal.timeout(8000) });
+  if (r.status === 401) umamiShare = null;
+  if (!r.ok) throw new Error(`Umami ${pathname} ${r.status}`);
+  return r.json();
+}
+
+// Pages internes (admin, compte) : pas des visites de clientes
+const INTERNAL_PATHS = /^\/(admin|stats|connexion|inscription|profil|commande)/;
+
+app.get('/api/stats/visits', authenticateAdmin, async (req, res) => {
+  try {
+    const now = new Date();
+    const fromDate = req.query.from ? new Date(String(req.query.from)) : new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+    const toDate = req.query.to ? new Date(String(req.query.to)) : now;
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime()) || fromDate > toDate) {
+      return res.status(400).json({ error: 'Période invalide' });
+    }
+    const days = (toDate - fromDate) / (24 * 60 * 60 * 1000);
+    const base = { startAt: String(fromDate.getTime()), endAt: String(toDate.getTime()) };
+    const [summary, series, pages, sources, products] = await Promise.all([
+      umamiGet('/stats', base),
+      umamiGet('/pageviews', { ...base, unit: days <= 31 ? 'day' : 'month', timezone: 'Europe/Paris' }),
+      umamiGet('/metrics', { ...base, type: 'path', limit: '30' }),
+      umamiGet('/metrics', { ...base, type: 'referrer', limit: '8' }),
+      umamiGet('/event-data/values', { ...base, event: 'product_click', propertyName: 'product_name' }),
+    ]);
+    const visitsByDay = Object.fromEntries((series.sessions || []).map(s => [s.x, s.y]));
+    res.json({
+      visitors: summary.visitors || 0,
+      visits: summary.visits || 0,
+      pageviews: summary.pageviews || 0,
+      // Période précédente de même durée, calculée par Umami
+      previous: {
+        visitors: summary.comparison?.visitors || 0,
+        visits: summary.comparison?.visits || 0,
+        pageviews: summary.comparison?.pageviews || 0,
+      },
+      unit: days <= 31 ? 'day' : 'month',
+      timeline: (series.pageviews || []).map(p => ({ date: p.x.slice(0, 10), pageviews: p.y, visits: visitsByDay[p.x] || 0 })),
+      pages: (pages || []).filter(p => !INTERNAL_PATHS.test(p.x)).slice(0, 8).map(p => ({ path: p.x, visitors: p.y })),
+      sources: (sources || []).map(s => ({ source: s.x, visits: s.y })),
+      products: (Array.isArray(products) ? products : []).slice(0, 8).map(p => ({ name: p.value, clicks: p.total })),
+    });
+  } catch (error) {
+    logger.warn({ err: error }, 'Statistiques de visites indisponibles');
+    res.status(502).json({ error: 'Statistiques de visites indisponibles' });
+  }
+});
+
 app.get('/api/stats', authenticateAdmin, async (req, res) => {
   try {
     const { from, to, collection: fCollection, category: fCategory } = req.query;

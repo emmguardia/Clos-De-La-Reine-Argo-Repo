@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { BarChart3, TrendingUp, TrendingDown, DollarSign, ShoppingBag, ArrowLeft } from 'lucide-react';
+import { BarChart3, TrendingUp, TrendingDown, DollarSign, ShoppingBag, ArrowLeft, Users, Eye, MousePointerClick } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { safeJsonResponse } from '../utils/security';
 import SEO from '../components/SEO';
@@ -26,6 +26,34 @@ interface Stats {
   categoryStats: Record<string, number>;
 }
 
+interface Visits {
+  visitors: number;
+  visits: number;
+  pageviews: number;
+  previous: { visitors: number; visits: number; pageviews: number };
+  unit: 'day' | 'month';
+  timeline: Array<{ date: string; pageviews: number; visits: number }>;
+  pages: Array<{ path: string; visitors: number }>;
+  sources: Array<{ source: string; visits: number }>;
+  products: Array<{ name: string; clicks: number }>;
+}
+
+// Noms lisibles des pages et des sources de visites
+const PAGE_NAMES: Record<string, string> = {
+  '/': 'Accueil', '/boutique': 'Boutique', '/galerie': 'Galerie', '/contact': 'Contact', '/faq': 'FAQ',
+  '/panier': 'Panier', '/checkout': 'Passage de commande', '/favoris': 'Favoris', '/cgv': 'CGV',
+  '/mentions-legales': 'Mentions légales', '/politique-confidentialite': 'Confidentialité',
+};
+function sourceName(domain: string): string {
+  if (/instagram/.test(domain)) return 'Instagram';
+  if (/facebook|fb\./.test(domain)) return 'Facebook';
+  if (/google/.test(domain)) return 'Google';
+  if (/tiktok/.test(domain)) return 'TikTok';
+  if (/bing/.test(domain)) return 'Bing';
+  if (/pinterest/.test(domain)) return 'Pinterest';
+  return domain;
+}
+
 function periodToRange(period: Period): { from: string; to: string } {
   const now = new Date();
   const to = now.toISOString();
@@ -48,6 +76,26 @@ export default function StatsPage() {
   const [filterCategory, setFilterCategory] = useState('');
   const [allCollections, setAllCollections] = useState<string[]>([]);
   const [allCategories, setAllCategories] = useState<string[]>([]);
+  const [visits, setVisits] = useState<Visits | null>(null);
+  const [visitsError, setVisitsError] = useState(false);
+
+  const fetchVisits = useCallback(async (p: Period) => {
+    try {
+      const { from, to } = periodToRange(p);
+      const response = await fetch(`${API_URL}/api/stats/visits?${new URLSearchParams({ from, to })}`, { credentials: 'include' });
+      const data = response.ok ? await safeJsonResponse(response, null) as Visits | null : null;
+      setVisits(data);
+      setVisitsError(!data);
+    } catch {
+      setVisitsError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!localStorage.getItem('isAdminLoggedIn')) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchVisits(period);
+  }, [period, fetchVisits]);
 
   const fetchStats = useCallback(async (p: Period, col: string, cat: string) => {
     if (!localStorage.getItem('isAdminLoggedIn')) { navigate('/admin/login'); return; }
@@ -86,6 +134,9 @@ export default function StatsPage() {
 
   const formatCurrency = (amount: number) =>
     new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount);
+
+  const percentChange = (now: number, before: number) =>
+    before > 0 ? ((now - before) / before) * 100 : (now > 0 ? 100 : 0);
 
   const formatChange = (change: number) => ({
     text: `${change >= 0 ? '+' : ''}${change.toFixed(1)}%`,
@@ -138,7 +189,17 @@ export default function StatsPage() {
           <div className="mb-8 flex items-center justify-between">
             <div>
               <h1 className="text-4xl font-light text-gray-900 mb-2">Statistiques</h1>
-              <p className="text-gray-600">Analyse des ventes — enregistrée à chaque paiement réussi</p>
+              <p className="text-gray-600">Les visites du site et les ventes</p>
+              <select
+                value={period}
+                onChange={e => setPeriod(e.target.value as Period)}
+                aria-label="Période"
+                className="mt-4 px-3 py-2 border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-gray-900 text-sm"
+              >
+                {(Object.keys(periodLabels) as Period[]).map(p => (
+                  <option key={p} value={p}>{periodLabels[p]}</option>
+                ))}
+              </select>
             </div>
             <Link
               to="/admin"
@@ -148,6 +209,113 @@ export default function StatsPage() {
               Retour au panel
             </Link>
           </div>
+
+          {/* Visites du site (Umami) */}
+          <section className="mb-12">
+            <h2 className="text-2xl font-light text-gray-900 mb-1">Visites du site</h2>
+            <p className="text-xs text-gray-500 mb-6">{periodLabels[period]}, comparé à la période précédente de même durée. Tes propres visites sont comptées aussi.</p>
+            {visitsError ? (
+              <p className="text-sm text-gray-500 bg-white rounded-2xl p-6 shadow-sm">Les visites ne sont pas disponibles pour le moment, réessaie un peu plus tard.</p>
+            ) : !visits ? (
+              <p className="text-sm text-gray-500 bg-white rounded-2xl p-6 shadow-sm">Chargement des visites…</p>
+            ) : (() => {
+              const cards = [
+                { icon: Users, value: visits.visitors, before: visits.previous.visitors, label: 'Visiteurs' },
+                { icon: MousePointerClick, value: visits.visits, before: visits.previous.visits, label: 'Visites' },
+                { icon: Eye, value: visits.pageviews, before: visits.previous.pageviews, label: 'Pages vues' },
+              ];
+              const perVisit = visits.visits > 0 ? visits.pageviews / visits.visits : 0;
+              const maxVisits = Math.max(...visits.timeline.map(t => t.visits), 1);
+              const maxPage = Math.max(...visits.pages.map(p => p.visitors), 1);
+              const maxProduct = Math.max(...visits.products.map(p => p.clicks), 1);
+              // Sources regroupées (facebook.com + lm.facebook.com…) ; le reste = accès direct
+              const grouped: Record<string, number> = {};
+              for (const s of visits.sources) grouped[sourceName(s.source)] = (grouped[sourceName(s.source)] || 0) + s.visits;
+              const direct = Math.max(0, visits.visits - Object.values(grouped).reduce((a, b) => a + b, 0));
+              const sources = Object.entries(grouped).map(([name, n]) => ({ name, n }));
+              if (direct > 0) sources.push({ name: 'Accès direct (lien, favori…)', n: direct });
+              sources.sort((a, b) => b.n - a.n);
+              const maxSource = Math.max(...sources.map(s => s.n), 1);
+              const label = (date: string) => {
+                const d = new Date(`${date}T12:00:00`);
+                return visits.unit === 'month'
+                  ? d.toLocaleDateString('fr-FR', { month: 'short' })
+                  : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+              };
+              const bars = (items: Array<{ name: string; n: number }>, max: number, empty: string) => (
+                <div className="space-y-4">
+                  {items.length === 0 ? <p className="text-sm text-gray-500">{empty}</p> : items.map(item => (
+                    <div key={item.name}>
+                      <div className="flex items-center justify-between mb-1 gap-3">
+                        <span className="text-sm font-medium text-gray-900 truncate">{item.name}</span>
+                        <span className="text-sm text-gray-600 shrink-0">{item.n}</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div className="bg-gray-900 h-2 rounded-full transition-all duration-500" style={{ width: `${(item.n / max) * 100}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+              return (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                    {cards.map(({ icon: Icon, value, before, label: name }) => {
+                      const change = formatChange(percentChange(value, before));
+                      return (
+                        <div key={name} className="bg-white rounded-2xl p-6 shadow-sm">
+                          <Icon className="w-8 h-8 text-gray-600 mb-4" />
+                          <p className="text-3xl font-light text-gray-900 mb-1">{value}</p>
+                          <p className="text-sm text-gray-600">{name}</p>
+                          <p className={`text-xs mt-2 ${change.color}`}>{change.text} vs période précédente ({before})</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-sm text-gray-600 mb-6">En moyenne, chaque visite regarde <strong className="font-medium text-gray-900">{perVisit.toFixed(1).replace('.', ',')} pages</strong>.</p>
+
+                  <div className="bg-white rounded-2xl p-6 shadow-sm mb-6">
+                    <h3 className="text-xl font-light text-gray-900 mb-6">Visites {visits.unit === 'month' ? 'par mois' : 'par jour'}</h3>
+                    <div className="flex items-end gap-1 h-48">
+                      {visits.timeline.map(t => (
+                        <div key={t.date} className="flex-1 h-full flex flex-col justify-end items-center group min-w-0">
+                          <span className="text-xs text-gray-700 mb-1 opacity-0 group-hover:opacity-100 transition-opacity">{t.visits}</span>
+                          <div className="w-full bg-gray-900 rounded-t-md" style={{ height: `${Math.max((t.visits / maxVisits) * 100, 2)}%` }} title={`${t.visits} visites, ${t.pageviews} pages vues`} />
+                          <span className="mt-2 text-[10px] sm:text-xs text-gray-600 truncate w-full text-center">{label(t.date)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="bg-white rounded-2xl p-6 shadow-sm">
+                      <h3 className="text-xl font-light text-gray-900 mb-1">Pages les plus visitées</h3>
+                      <p className="text-xs text-gray-500 mb-6">Nombre de visiteurs par page</p>
+                      {bars(visits.pages.map(p => ({ name: PAGE_NAMES[p.path] || p.path, n: p.visitors })), maxPage, 'Aucune visite sur cette période')}
+                    </div>
+                    <div className="bg-white rounded-2xl p-6 shadow-sm">
+                      <h3 className="text-xl font-light text-gray-900 mb-1">Produits les plus regardés</h3>
+                      <p className="text-xs text-gray-500 mb-6">Nombre d'ouvertures de la fiche produit</p>
+                      {bars(visits.products.map(p => ({ name: p.name, n: p.clicks })), maxProduct, 'Aucune fiche ouverte sur cette période')}
+                    </div>
+                    <div className="bg-white rounded-2xl p-6 shadow-sm">
+                      <h3 className="text-xl font-light text-gray-900 mb-1">D'où viennent les visiteurs</h3>
+                      <p className="text-xs text-gray-500 mb-6">Nombre de visites</p>
+                      {bars(sources, maxSource, 'Aucune visite sur cette période')}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </section>
+
+          <h2 className="text-2xl font-light text-gray-900 mb-1">Ventes</h2>
+          <p className="text-xs text-gray-500 mb-6">Enregistrées à chaque paiement réussi sur le site</p>
+          {stats.totalOrders === 0 && (
+            <p className="text-sm text-gray-600 bg-white rounded-2xl p-6 shadow-sm mb-6">
+              Aucune vente en ligne enregistrée pour l'instant : les chiffres ci-dessous se rempliront dès la première commande payée sur le site.
+            </p>
+          )}
 
           {/* KPIs globaux (mois en cours, non filtrés) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
@@ -188,19 +356,7 @@ export default function StatsPage() {
             </div>
 
             <div className="mb-6 p-4 bg-gray-50 rounded-xl border border-gray-200">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Période</label>
-                  <select
-                    value={period}
-                    onChange={e => setPeriod(e.target.value as Period)}
-                    className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-900 text-sm"
-                  >
-                    {(Object.keys(periodLabels) as Period[]).map(p => (
-                      <option key={p} value={p}>{periodLabels[p]}</option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Collection</label>
                   <select

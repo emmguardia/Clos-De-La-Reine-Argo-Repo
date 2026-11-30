@@ -88,6 +88,13 @@ spec:
             secretKeyRef:
               name: {{ .Values.backend.secretName }}
               key: admin-email
+        # Lien de partage Umami en lecture seule (visites dans /stats) ; absent en dev
+        - name: UMAMI_SHARE_ID
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.backend.secretName }}
+              key: umami-share-id
+              optional: true
         - name: STRIPE_SECRET_KEY
           valueFrom:
             secretKeyRef:

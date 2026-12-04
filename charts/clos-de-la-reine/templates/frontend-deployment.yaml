@@ -28,6 +28,9 @@ spec:
           topologyKey: homelab/zone
           whenUnsatisfiable: DoNotSchedule
           nodeTaintsPolicy: Honor
+          # ne compter que les pods de la même version (sinon les anciens faussent la répartition pendant une mise à jour)
+          matchLabelKeys:
+            - pod-template-hash
           labelSelector:
             matchLabels:
               app: clos-de-la-reine-front

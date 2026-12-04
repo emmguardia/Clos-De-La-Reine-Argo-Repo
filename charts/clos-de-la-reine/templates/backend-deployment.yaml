@@ -21,6 +21,15 @@ spec:
       labels:
         app: clos-de-la-reine-back
     spec:
+      # Prod : un exemplaire sur ANAKIN (zone « lab », LAB = onduleur 2) et un ailleurs, pour survivre à une coupure
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: homelab/zone
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app: clos-de-la-reine-back
       imagePullSecrets:
         {{- toYaml .Values.imagePullSecrets | nindent 8 }}
       securityContext:

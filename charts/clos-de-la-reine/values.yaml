@@ -15,7 +15,7 @@ imagePullSecrets:
 backend:
   image: ghcr.io/emmguardia/clos-de-la-reine-back@sha256:5113ce54af3801feb11fed64b5182a6085255ad067f075415cb10a52f9e2b758
   imagePullPolicy: IfNotPresent
-  replicas: 1
+  replicas: 2
   strategy:
     rollingUpdate:
       maxUnavailable: 0  # Prod : zéro downtime
@@ -41,7 +41,7 @@ backend:
       memory: "768Mi"
   hpa:
     enabled: true
-    minReplicas: 1
+    minReplicas: 2
     maxReplicas: 6
     cpuTarget: 70
     memoryTarget: 80

@@ -123,9 +123,9 @@ export default function Header() {
     <header className={`${isHome ? 'fixed inset-x-0' : 'sticky'} top-0 z-50 border-b transition-all duration-300 ${overlay ? 'bg-transparent border-transparent' : 'bg-white/85 backdrop-blur-md border-black/5'}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          <Link to="/" className="flex items-center space-x-3 group cursor-pointer" onClick={() => trackEvent('header_logo_click', { source: 'header' })}>
-            <img src="/Images/Logo.webp" alt="Logo" className="w-10 h-10" />
-            <span className={`text-sm font-light tracking-wide md:text-xl transition-colors ${overlay ? 'text-white' : ''}`}>Le Clos De La Reine</span>
+          <Link to="/" className="flex items-center shrink-0 group cursor-pointer" onClick={() => trackEvent('header_logo_click', { source: 'header' })}>
+            {/* blanc sur la bannière de l'accueil, couleur d'origine ailleurs */}
+            <img src="/Images/Logo-nom.webp" alt="Le Clos de la Reine" width={633} height={160} className={`h-10 md:h-12 w-auto transition-[filter] duration-300 ${overlay ? 'brightness-0 invert' : ''}`} />
           </Link>
           <nav className="hidden md:flex items-center space-x-8">
             <Link to="/" className={`text-sm ${linkTone} transition-colors duration-200 relative group`}>

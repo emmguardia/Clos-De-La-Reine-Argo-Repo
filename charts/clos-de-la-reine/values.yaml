@@ -13,7 +13,7 @@ imagePullSecrets:
 
 # Backend (Node)
 backend:
-  image: ghcr.io/emmguardia/clos-de-la-reine-back@sha256:4d91ad07293a14d297a980f075221a22cfa559639a4425e76f6154c160330f7d
+  image: ghcr.io/emmguardia/clos-de-la-reine-back@sha256:e4b3398d1265c78d6959715a1555f7de56734531b167b0da7a184e430d6df863
   imagePullPolicy: IfNotPresent
   replicas: 2
   strategy:
@@ -48,7 +48,7 @@ backend:
 
 # Frontend (nginx)
 frontend:
-  image: ghcr.io/emmguardia/clos-de-la-reine-front@sha256:d14d9244f109301e6f877c8a084c4b4e32517d76c1a9f6a6f0432dab463e5255
+  image: ghcr.io/emmguardia/clos-de-la-reine-front@sha256:003a69d5eaaba2dcd4e725436026f576dab8d4683c0d1864c226344c74b56744
   replicas: 2
   strategy:
     rollingUpdate:

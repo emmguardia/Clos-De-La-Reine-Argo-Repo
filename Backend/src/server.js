@@ -2119,6 +2119,34 @@ app.put('/api/orders/:id/status', authenticateAdmin, async (req, res) => {
   }
 });
 
+/**
+ * Contrôle la contre-proposition d'un client : produits existants, quantités et
+ * prix plausibles, total recalculé ici. Un total envoyé par le navigateur
+ * deviendrait sinon le prix de la commande dès sa validation par l'admin.
+ */
+async function validateCounterProposal(proposal) {
+  const items = proposal?.items;
+  if (!Array.isArray(items) || items.length === 0 || items.length > 50) return null;
+  const valid = items.every(i => i && Number.isInteger(i.productId)
+    && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 99
+    && typeof i.price === 'number' && Number.isFinite(i.price) && i.price >= 0);
+  if (!valid) return null;
+
+  const ids = [...new Set(items.map(i => i.productId))];
+  const found = await query(`SELECT id FROM products WHERE id IN (${placeholders(ids.length)})`, ids);
+  if (found.length !== ids.length) return null;
+
+  const cents = items.reduce((sum, i) => sum + Math.round(i.price * 100) * i.quantity, 0);
+  return {
+    items: items.map(i => ({
+      productId: i.productId, quantity: i.quantity, price: i.price,
+      size: typeof i.size === 'string' ? i.size.slice(0, 50) : null,
+    })),
+    total: cents / 100,
+    message: typeof proposal.message === 'string' ? proposal.message.slice(0, 2000) : '',
+  };
+}
+
 app.put('/api/orders/:id/counter-proposal', authenticateToken, async (req, res) => {
   try {
     const { accept, newProposal } = req.body;
@@ -2151,14 +2179,13 @@ app.put('/api/orders/:id/counter-proposal', authenticateToken, async (req, res) 
       }
       res.json({ message: 'Contre-proposition acceptée', status: 'validated' });
     } else if (newProposal) {
+      const proposal = await validateCounterProposal(newProposal);
+      if (!proposal) {
+        return res.status(400).json({ error: 'Proposition invalide : vérifiez les produits et les quantités' });
+      }
       await query(
         "UPDATE orders SET counter_proposal = ?, status = 'pending_validation', updated_at = NOW(3) WHERE id = ?",
-        [toJson({
-          items: newProposal.items,
-          total: newProposal.total,
-          message: newProposal.message || '',
-          proposedAt: new Date()
-        }), req.params.id]
+        [toJson({ ...proposal, proposedAt: new Date() }), req.params.id]
       );
       res.json({ message: 'Nouvelle contre-proposition envoyée', status: 'pending_validation' });
     } else {
@@ -3039,7 +3066,7 @@ app.post('/api/orders/:id/payment', authenticateToken, async (req, res) => {
   const orderIdParam = req.params.id;
   console.log('[PAYMENT] POST /api/orders/:id/payment', orderIdParam, 'paymentIntentId:', req.body?.paymentIntentId ? 'present' : 'absent');
   try {
-    const { paymentMethod, cardNumber, expiryDate, cvv, cardholderName, shippingAddress, promoCode, paymentIntentId } = req.body;
+    const { shippingAddress, paymentIntentId } = req.body || {};
     const order = await findOrderById(orderIdParam);
     if (!order) {
       return res.status(404).json({ error: 'Commande non trouvée' });
@@ -3054,119 +3081,82 @@ app.post('/api/orders/:id/payment', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: 'La commande doit être validée avant le paiement' });
     }
 
-    if (paymentIntentId && stripe) {
-      let paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-      const maxRetries = 3;
-      const retryDelayMs = 2000;
-      for (let attempt = 0; attempt <= maxRetries && paymentIntent.status !== 'succeeded'; attempt++) {
-        if (attempt > 0) {
-          console.log('[PAYMENT] Retry', attempt, 'status was', paymentIntent.status);
-          await new Promise(r => setTimeout(r, retryDelayMs));
-          paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-        }
-        console.log('[PAYMENT] PaymentIntent status:', paymentIntent.status, 'id:', paymentIntentId);
-        if (paymentIntent.status === 'succeeded') break;
-        const canRetry = ['processing', 'requires_action', 'requires_payment_method'].includes(paymentIntent.status);
-        if (!canRetry) break;
-      }
-      if (paymentIntent.status !== 'succeeded') {
-        const msg = paymentIntent.status === 'requires_action'
-          ? 'Veuillez terminer l\'authentification (3D Secure) puis réessayer.'
-          : paymentIntent.status === 'requires_payment_method'
-            ? 'Paiement annulé ou refusé. Vérifiez votre carte et réessayez.'
-            : paymentIntent.status === 'processing'
-              ? 'Paiement en cours. Rechargez la page dans quelques secondes ou consultez vos commandes.'
-              : 'Paiement non finalisé. Veuillez retourner sur la page paiement et cliquer sur « Payer » en validant jusqu\'au bout.';
-        return res.status(400).json({ error: msg });
-      }
-      const updates = ["status = 'paid'", 'payment_info = ?', 'updated_at = NOW(3)'];
-      const values = [toJson({ method: 'stripe', paymentIntentId, paidAt: new Date() })];
-      if (shippingAddress) {
-        const ship = shippingAddressUpdate(shippingAddress);
-        updates.push(...ship.updates);
-        values.push(...ship.values);
-      }
-      values.push(req.params.id);
-      await query(`UPDATE orders SET ${updates.join(', ')} WHERE id = ?`, values);
-
-      const updatedOrder = await findOrderById(req.params.id);
-      await insertPaymentStat(updatedOrder);
-
-      const { orderData, clientEmail } = await buildOrderEmailData(updatedOrder, { withContact: true });
-      orderData.paymentMethod = 'Stripe';
-      try {
-        // Facture envoyée au client (email livraison prioritaire, sinon email compte)
-        if (clientEmail) {
-          await sendOrderConfirmationEmail(clientEmail, orderData);
-          await sendInvoiceEmail(clientEmail, orderData);
-        }
-        await sendNewOrderNotificationEmail(orderData);
-      } catch (emailErr) {
-        console.error('Erreur envoi emails après paiement:', emailErr);
-      }
-      return res.json({ message: 'Paiement enregistré', status: 'paid' });
+    // Une commande ne passe « payée » qu'avec un paiement Stripe vérifié ci-dessous.
+    if (!stripe) {
+      return res.status(503).json({ error: 'Paiement momentanément indisponible' });
+    }
+    if (typeof paymentIntentId !== 'string' || !paymentIntentId.startsWith('pi_')) {
+      return res.status(400).json({ error: 'Paiement Stripe requis' });
     }
 
-    let finalTotal = order.total;
-    let appliedPromoCode = null;
-    
-    if (promoCode && typeof promoCode === 'string' && promoCode.trim() !== '') {
-      const promo = await queryOne('SELECT * FROM promo_codes WHERE code = ?', [promoCode.toUpperCase().trim()]);
-      
-      if (promo && toBool(promo.is_active) && promo.current_uses < promo.max_uses) {
-        const now = new Date();
-        const isValidDate = (!promo.start_date || new Date(promo.start_date) <= now) && 
-                           (!promo.end_date || new Date(promo.end_date) >= now);
-        
-        if (isValidDate) {
-          const discountValue = toNum(promo.discount_value);
-          let discountAmount = 0;
-          if (promo.discount_type === 'percentage') {
-            discountAmount = (order.total * discountValue) / 100;
-          } else {
-            discountAmount = Math.min(discountValue, order.total);
-          }
-          
-          finalTotal = Math.max(0, order.total - discountAmount);
-          appliedPromoCode = {
-            code: promo.code,
-            name: promo.name,
-            discountType: promo.discount_type,
-            discountValue,
-            discountAmount: parseFloat(discountAmount.toFixed(2))
-          };
-          
-          await query(
-            'UPDATE promo_codes SET current_uses = current_uses + 1, updated_at = NOW(3) WHERE id = ?',
-            [promo.id]
-          );
-        }
+    let paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    const maxRetries = 3;
+    const retryDelayMs = 2000;
+    for (let attempt = 0; attempt <= maxRetries && paymentIntent.status !== 'succeeded'; attempt++) {
+      if (attempt > 0) {
+        console.log('[PAYMENT] Retry', attempt, 'status was', paymentIntent.status);
+        await new Promise(r => setTimeout(r, retryDelayMs));
+        paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
       }
+      console.log('[PAYMENT] PaymentIntent status:', paymentIntent.status, 'id:', paymentIntentId);
+      if (paymentIntent.status === 'succeeded') break;
+      const canRetry = ['processing', 'requires_action', 'requires_payment_method'].includes(paymentIntent.status);
+      if (!canRetry) break;
     }
-    
-    const updates = ["status = 'paid'", 'payment_info = ?', 'total = ?', 'original_total = ?', 'promo_code = ?', 'updated_at = NOW(3)'];
-    const values = [
-      toJson({
-        method: paymentMethod,
-        cardNumber: cardNumber ? cardNumber.slice(-4) : null,
-        paidAt: new Date()
-      }),
-      parseFloat(finalTotal.toFixed(2)),
-      order.total,
-      toJson(appliedPromoCode),
-    ];
+    if (paymentIntent.status !== 'succeeded') {
+      const msg = paymentIntent.status === 'requires_action'
+        ? 'Veuillez terminer l\'authentification (3D Secure) puis réessayer.'
+        : paymentIntent.status === 'requires_payment_method'
+          ? 'Paiement annulé ou refusé. Vérifiez votre carte et réessayez.'
+          : paymentIntent.status === 'processing'
+            ? 'Paiement en cours. Rechargez la page dans quelques secondes ou consultez vos commandes.'
+            : 'Paiement non finalisé. Veuillez retourner sur la page paiement et cliquer sur « Payer » en validant jusqu\'au bout.';
+      return res.status(400).json({ error: msg });
+    }
+
+    // Le paiement doit être celui de CETTE commande, au montant exact : sinon un
+    // paiement de 0,50 € (ou celui d'une autre commande) validerait n'importe quoi.
+    const expectedCents = Math.round(Number(order.total) * 100);
+    if (paymentIntent.metadata?.orderId !== String(order.id)
+      || paymentIntent.currency !== 'eur'
+      || paymentIntent.amount !== expectedCents) {
+      logger.error({
+        orderId: order.id, paymentIntentId, expectedCents,
+        amount: paymentIntent.amount, currency: paymentIntent.currency, piOrderId: paymentIntent.metadata?.orderId,
+      }, '[PAYMENT] Paiement ne correspondant pas à la commande');
+      return res.status(400).json({ error: 'Ce paiement ne correspond pas à la commande. Contactez-nous si vous avez été débité.' });
+    }
+
+    const updates = ["status = 'paid'", 'payment_info = ?', 'updated_at = NOW(3)'];
+    const values = [toJson({ method: 'stripe', paymentIntentId, paidAt: new Date() })];
     if (shippingAddress) {
       const ship = shippingAddressUpdate(shippingAddress);
       updates.push(...ship.updates);
       values.push(...ship.values);
     }
     values.push(req.params.id);
-    await query(`UPDATE orders SET ${updates.join(', ')} WHERE id = ?`, values);
+    // Conditionnel : deux appels simultanés ne traitent le paiement qu'une fois.
+    const result = await query(`UPDATE orders SET ${updates.join(', ')} WHERE id = ? AND status = 'validated'`, values);
+    if (result.affectedRows === 0) {
+      return res.json({ message: 'Paiement déjà enregistré', status: 'paid' });
+    }
 
     const updatedOrder = await findOrderById(req.params.id);
     await insertPaymentStat(updatedOrder);
 
-    res.json({ message: 'Paiement enregistré', status: 'paid' });
+    const { orderData, clientEmail } = await buildOrderEmailData(updatedOrder, { withContact: true });
+    orderData.paymentMethod = 'Stripe';
+    try {
+      // Facture envoyée au client (email livraison prioritaire, sinon email compte)
+      if (clientEmail) {
+        await sendOrderConfirmationEmail(clientEmail, orderData);
+        await sendInvoiceEmail(clientEmail, orderData);
+      }
+      await sendNewOrderNotificationEmail(orderData);
+    } catch (emailErr) {
+      console.error('Erreur envoi emails après paiement:', emailErr);
+    }
+    return res.json({ message: 'Paiement enregistré', status: 'paid' });
   } catch (error) {
     console.error('Erreur lors de l\'enregistrement du paiement:', error);
     res.status(500).json({ error: 'Erreur serveur' });

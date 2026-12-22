@@ -35,6 +35,11 @@ data:
 
         client_max_body_size 50M;
 
+        # Métriques réservées à Prometheus, qui interroge le backend directement
+        location = /api/metrics {
+            return 404;
+        }
+
         location /api/ {
             proxy_pass http://clos-de-la-reine-back.{{ .Release.Namespace }}.svc.cluster.local:3000;
             proxy_http_version 1.1;

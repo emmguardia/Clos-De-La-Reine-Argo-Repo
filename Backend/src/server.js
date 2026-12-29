@@ -7,8 +7,9 @@ import { randomUUID } from 'crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
-import { sendNewContactNotificationEmail, sendContactConfirmationEmail, sendOrderConfirmationEmail, sendNewOrderNotificationEmail, sendOrderValidatedEmail } from './utils/email.js';
-import { sendInvoiceEmail } from './utils/invoice.js';
+import { sendNewContactNotificationEmail, sendContactConfirmationEmail, sendOrderConfirmationEmail, sendNewOrderNotificationEmail, sendPaidOrderNotificationEmail, sendOrderValidatedEmail } from './utils/email.js';
+import { sendInvoiceEmail, renderPdfs } from './utils/invoice.js';
+import { renderWorkshopSheet, renderParcelNote } from './utils/orderSheets.js';
 import Stripe from 'stripe';
 import logger from './utils/logger.js';
 import { register as metricsRegister, rateLimitHitsTotal } from './utils/metrics.js';
@@ -2040,6 +2041,56 @@ async function buildOrderEmailData(order, { withContact = false, withNames = tru
   return { orderData, clientEmail: ship.email || user?.email };
 }
 
+/** Produits d'une commande avec leur photo principale, pour les fiches à imprimer. */
+async function getProductsForSheets(order) {
+  const ids = [...new Set((order.items || []).map(i => i.productId))];
+  if (ids.length === 0) return {};
+  const products = await query(`SELECT id, name, image FROM products WHERE id IN (${placeholders(ids.length)})`, ids);
+  return Object.fromEntries(products.map(p => [p.id, p]));
+}
+
+/** Les deux PDF joints au mail de Joanne. Lève si le service PDF ne répond pas. */
+async function buildOrderSheetAttachments(order) {
+  const products = await getProductsForSheets(order);
+  const [workshop, parcel] = await renderPdfs([
+    renderWorkshopSheet(order, products),
+    renderParcelNote(order, products),
+  ]);
+  const number = order.orderNumber || order.id;
+  return [
+    { filename: `commande-${number}-fiche-atelier.pdf`, content: workshop, contentType: 'application/pdf' },
+    { filename: `commande-${number}-mot-du-colis.pdf`, content: parcel, contentType: 'application/pdf' },
+  ];
+}
+
+/** Prévient Joanne d'une commande payée. Sans PDF, le mail part quand même. */
+async function notifyPaidOrder(order, orderData) {
+  let attachments = [];
+  try {
+    attachments = await buildOrderSheetAttachments(order);
+  } catch (err) {
+    logger.error({ err, orderId: order.id }, '[FICHES] PDF non générés, mail envoyé sans pièce jointe');
+  }
+  await sendPaidOrderNotificationEmail(orderData, attachments);
+}
+
+const PRINTABLE_STATUSES = ['paid', 'shipping', 'completed'];
+
+app.get('/api/orders/:id/fiche', authenticateAdmin, async (req, res) => {
+  try {
+    const order = await findOrderById(req.params.id);
+    if (!order) return res.status(404).json({ error: 'Commande non trouvée' });
+    if (!PRINTABLE_STATUSES.includes(order.status)) {
+      return res.status(400).json({ error: 'La fiche est disponible une fois la commande payée' });
+    }
+    const html = renderWorkshopSheet(order, await getProductsForSheets(order));
+    res.set('Cache-Control', 'no-store').type('html').send(html);
+  } catch (error) {
+    console.error('Erreur lors de la création de la fiche:', error);
+    res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
 app.put('/api/orders/:id/status', authenticateAdmin, async (req, res) => {
   try {
     const { status, rejectionReason, counterProposal } = req.body;
@@ -3152,11 +3203,16 @@ app.post('/api/orders/:id/payment', authenticateToken, async (req, res) => {
         await sendOrderConfirmationEmail(clientEmail, orderData);
         await sendInvoiceEmail(clientEmail, orderData);
       }
-      await sendNewOrderNotificationEmail(orderData);
     } catch (emailErr) {
       console.error('Erreur envoi emails après paiement:', emailErr);
     }
-    return res.json({ message: 'Paiement enregistré', status: 'paid' });
+    res.json({ message: 'Paiement enregistré', status: 'paid' });
+
+    // Après la réponse : la cliente n'attend pas la création des PDF de Joanne.
+    notifyPaidOrder(updatedOrder, orderData).catch((err) => {
+      logger.error({ err, orderId: updatedOrder.id }, '[FICHES] Mail de commande payée non envoyé');
+    });
+    return;
   } catch (error) {
     console.error('Erreur lors de l\'enregistrement du paiement:', error);
     res.status(500).json({ error: 'Erreur serveur' });

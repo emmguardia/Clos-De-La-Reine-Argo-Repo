@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Check, X, Truck, MessageSquare, Package, Filter, Search, User, Calendar, Trash2, AlertCircle, Clock, ArrowLeft } from 'lucide-react';
+import { Check, X, Truck, MessageSquare, Package, Filter, Search, User, Calendar, Trash2, AlertCircle, Clock, ArrowLeft, Printer } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useProductsByIds } from '../hooks/useProductsByIds';
 import { useProductsListForAdmin } from '../hooks/useProductsListForAdmin';
@@ -196,6 +196,36 @@ export default function OrdersAdminPage() {
       }
     } catch {
       console.error('Erreur:', error);
+    }
+  };
+
+  const handlePrint = async (orderId: string) => {
+    setError('');
+    // Ouverte dès le clic, sinon le navigateur bloque la fenêtre.
+    const sheet = window.open('', '_blank');
+    if (!sheet) {
+      setError('Le navigateur a bloqué la fiche. Autorisez les fenêtres pour ce site puis réessayez.');
+      return;
+    }
+    sheet.document.body.textContent = 'Préparation de la fiche…';
+    try {
+      const response = await fetch(`${API_URL}/api/orders/${orderId}/fiche`, { credentials: 'include' });
+      if (!response.ok) {
+        const data = await safeJsonResponse(response, { error: 'Impossible de créer la fiche' });
+        throw new Error(data.error || 'Impossible de créer la fiche');
+      }
+      const html = await response.text();
+      if (sheet.closed) return;
+      sheet.document.open();
+      sheet.document.write(html);
+      sheet.document.close();
+      // Une photo illisible ne doit pas empêcher l'impression.
+      await Promise.allSettled(Array.from(sheet.document.images, img => img.decode()));
+      sheet.focus();
+      sheet.print();
+    } catch (err) {
+      sheet.close();
+      setError(err instanceof Error ? err.message : 'Impossible de créer la fiche');
     }
   };
 
@@ -449,7 +479,7 @@ export default function OrdersAdminPage() {
           </div>
         )}
 
-        <div className="flex items-center gap-3 pt-6 border-t border-gray-200">
+        <div className="flex flex-wrap items-center gap-3 pt-6 border-t border-gray-200">
           {order.status === 'pending_validation' && (
             <>
               <button
@@ -512,6 +542,15 @@ export default function OrdersAdminPage() {
             >
               <X className="w-4 h-4" />
               Refuser
+            </button>
+          )}
+          {['paid', 'shipping', 'completed'].includes(order.status) && (
+            <button
+              onClick={() => handlePrint(order.id)}
+              className="flex items-center gap-2 px-4 py-2 bg-white text-gray-900 border border-black/10 rounded-full hover:border-gray-900 transition-all duration-200 text-sm font-light"
+            >
+              <Printer className="w-4 h-4" />
+              Imprimer
             </button>
           )}
           {order.status === 'paid' && (

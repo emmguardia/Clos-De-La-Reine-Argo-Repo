@@ -24,6 +24,29 @@ function generateInvoiceServiceToken(privateKey) {
   }
 }
 
+/** Convertit des documents HTML autonomes en PDF A4 (base64), dans le même ordre. */
+export async function renderPdfs(documents) {
+  const token = generateInvoiceServiceToken(readFileSync(JWT_INVOICE_PRIVATE_KEY_PATH, 'utf8'));
+  const response = await fetch(`${INVOICE_SERVICE_URL}/api/v1/render-pdf`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ documents }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.error || `Invoice-Service HTTP ${response.status}`);
+  }
+  const { pdfs } = await response.json();
+  if (!Array.isArray(pdfs) || pdfs.length !== documents.length) {
+    throw new Error('Réponse Invoice-Service invalide');
+  }
+  return pdfs;
+}
+
 export async function sendInvoiceEmail(clientEmail, orderData) {
   if (!INVOICE_SERVICE_URL || INVOICE_SERVICE_URL.includes('undefined')) {
     console.warn('[INVOICE] INVOICE_SERVICE_URL non configuré, skip envoi facture');

@@ -31,7 +31,7 @@ function generateJWTToken() {
   }
 }
 
-async function sendEmailToService(templateId, toEmail, toName, variables = {}, subject = null) {
+async function sendEmailToService(templateId, toEmail, toName, variables = {}, subject = null, attachments = []) {
   try {
     const token = generateJWTToken();
     
@@ -46,9 +46,12 @@ async function sendEmailToService(templateId, toEmail, toName, variables = {}, s
     if (subject != null) {
       requestBody.subject = subject;
     }
+    if (attachments.length > 0) {
+      requestBody.attachments = attachments;
+    }
     
     if (process.env.NODE_ENV !== 'production') {
-      console.log('📤 [EMAIL] Envoi à Email-Service:', JSON.stringify(requestBody, null, 2));
+      console.log('📤 [EMAIL] Envoi à Email-Service:', JSON.stringify({ ...requestBody, attachments: attachments.map(a => a.filename) }, null, 2));
     }
     
     const response = await fetch(`${EMAIL_SERVICE_URL}/api/v1/send`, {
@@ -146,7 +149,7 @@ function formatShippingAddress(shippingAddress) {
   return parts.length ? parts.join('\n') : 'Non renseignée';
 }
 
-export const sendNewOrderNotificationEmail = async (orderData) => {
+export const sendNewOrderNotificationEmail = async (orderData, { subject = null, attachments = [] } = {}) => {
   const adminEmail = process.env.ADMIN_EMAIL || 'closdelareine@gmail.com';
   const toName = 'Administrateur';
   
@@ -171,8 +174,15 @@ export const sendNewOrderNotificationEmail = async (orderData) => {
   };
   if (orderData.dogInfo) vars.dog_info = orderData.dogInfo;
   if (orderData.notes) vars.notes = orderData.notes;
-  return await sendEmailToService('new-order', adminEmail, toName, vars);
+  return await sendEmailToService('new-order', adminEmail, toName, vars, subject, attachments);
 };
+
+/** Commande payée : même mail, avec la fiche d'atelier et le mot du colis en PDF. */
+export const sendPaidOrderNotificationEmail = (orderData, attachments = []) =>
+  sendNewOrderNotificationEmail(orderData, {
+    subject: `Commande payée n°${orderData.orderNumber} : à préparer`,
+    attachments,
+  });
 
 export const sendOrderValidatedEmail = async (clientEmail, orderData) => {
   const FRONTEND_URL = process.env.FRONTEND_URL || 'https://closdelareine.fr';

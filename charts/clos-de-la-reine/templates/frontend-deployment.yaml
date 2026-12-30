@@ -20,6 +20,9 @@ spec:
     metadata:
       labels:
         app: clos-de-la-reine-front
+      annotations:
+        # Une config nginx modifiée relance les pods (montée en subPath, elle n'est pas relue à chaud).
+        checksum/nginx: {{ include (print $.Template.BasePath "/frontend-nginx-configmap.yaml") . | sha256sum }}
     spec:
       # 2 réplicas répartis sur 2 nœuds : la perte d'un nœud ne coupe pas le site.
       # Prod : un exemplaire sur ANAKIN (zone « lab », LAB = onduleur 2) et un ailleurs, pour survivre à une coupure

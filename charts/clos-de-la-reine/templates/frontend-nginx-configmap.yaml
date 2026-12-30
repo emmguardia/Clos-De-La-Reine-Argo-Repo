@@ -98,10 +98,24 @@ data:
             try_files $uri =404;
         }
 
-        location / {
-            try_files $uri $uri/ /index.html;
+        location = / {
+            try_files /index.html =404;
         }
 
-        error_page 404 /index.html;
+        location / {
+            if ($request_uri ~ ^(/.+)/$) {
+                return 301 https://$host$1;
+            }
+            try_files $uri $uri/index.html =404;
+        }
+
+        # Compte, commande, administration : page en noindex (et non bloquée dans
+        # robots.txt, sinon Google ne peut pas lire le noindex).
+        location ~ ^/(connexion|inscription|profil|favoris|panier|checkout|commande|admin|stats)(/|$) {
+            try_files /private.html =404;
+        }
+
+        # Page inconnue : le site s'affiche, avec un vrai statut 404.
+        error_page 404 /404.html;
         error_page 405 =200 /index.html;
     }

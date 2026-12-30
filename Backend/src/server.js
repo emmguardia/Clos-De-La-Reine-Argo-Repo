@@ -563,8 +563,7 @@ app.get('/health', (req, res) => {
 app.get('/sitemap.xml', sitemapLimiter, async (req, res) => {
   try {
     const BASE_URL = 'https://leclosdelareine.com';
-    const today = new Date().toISOString().split('T')[0];
-    let productsLastMod = today;
+    let productsLastMod = null;
 
     if (dbReady) {
       try {
@@ -575,25 +574,22 @@ app.get('/sitemap.xml', sitemapLimiter, async (req, res) => {
           const d = latest.updated_at || latest.created_at;
           if (d) productsLastMod = new Date(d).toISOString().split('T')[0];
         }
-      } catch (_) { /* si la table est vide, on garde today */ }
+      } catch (_) { /* si la table est vide, pas de date */ }
     }
 
     const pages = [
-      { url: '/',                           priority: '1.0', changefreq: 'weekly',  lastmod: today },
+      { url: '/',                           priority: '1.0', changefreq: 'weekly',  lastmod: null },
       { url: '/boutique',                   priority: '0.9', changefreq: 'daily',   lastmod: productsLastMod },
-      { url: '/boutique?category=colliers', priority: '0.8', changefreq: 'daily',   lastmod: productsLastMod },
-      { url: '/boutique?category=harnais',  priority: '0.8', changefreq: 'daily',   lastmod: productsLastMod },
-      { url: '/boutique?category=laisses',  priority: '0.8', changefreq: 'daily',   lastmod: productsLastMod },
-      { url: '/galerie',                    priority: '0.7', changefreq: 'monthly', lastmod: today },
-      { url: '/faq',                        priority: '0.7', changefreq: 'monthly', lastmod: today },
-      { url: '/contact',                    priority: '0.6', changefreq: 'yearly',  lastmod: today },
-      { url: '/cgv',                        priority: '0.3', changefreq: 'yearly',  lastmod: today },
-      { url: '/mentions-legales',           priority: '0.3', changefreq: 'yearly',  lastmod: today },
-      { url: '/politique-confidentialite',  priority: '0.3', changefreq: 'yearly',  lastmod: today },
+      { url: '/galerie',                    priority: '0.7', changefreq: 'monthly', lastmod: null },
+      { url: '/faq',                        priority: '0.7', changefreq: 'monthly', lastmod: null },
+      { url: '/contact',                    priority: '0.6', changefreq: 'yearly',  lastmod: null },
+      { url: '/cgv',                        priority: '0.3', changefreq: 'yearly',  lastmod: null },
+      { url: '/mentions-legales',           priority: '0.3', changefreq: 'yearly',  lastmod: null },
+      { url: '/politique-confidentialite',  priority: '0.3', changefreq: 'yearly',  lastmod: null },
     ];
 
     const urlEntries = pages.map(({ url, priority, changefreq, lastmod }) =>
-      `  <url>\n    <loc>${BASE_URL}${url}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`
+      `  <url>\n    <loc>${BASE_URL}${url}</loc>\n${lastmod ? `    <lastmod>${lastmod}</lastmod>\n` : ''}    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`
     ).join('\n');
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries}\n</urlset>`;

@@ -3,21 +3,9 @@
 User-agent: *
 Allow: /
 
-# ---- Pages privées utilisateurs (authentification requise) ----
-Disallow: /connexion
-Disallow: /inscription
-Disallow: /favoris
-Disallow: /panier
-Disallow: /profil
-Disallow: /checkout
-
-# ---- Commandes & paiements (URLs dynamiques avec token/ID) ----
-Disallow: /commande/
-
-# ---- Administration & back-office ----
-Disallow: /admin
-Disallow: /admin/
-Disallow: /stats
+# Les pages privées (compte, panier, commande, admin) ne sont pas bloquées ici :
+# elles portent un noindex, que Google ne peut lire que s'il peut les ouvrir.
+Disallow: /api/
 
 # ---- Sitemap ----
 Sitemap: https://leclosdelareine.com/sitemap.xml

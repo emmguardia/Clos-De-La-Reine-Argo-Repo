@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 
 interface SEOProps {
@@ -20,6 +21,14 @@ export default function SEO({ title, description, path, ogImage, ogType = 'websi
   const metaDesc = description || DEFAULT_DESCRIPTION;
   const canonicalUrl = path ? `${BASE_URL}${path}` : undefined;
   const ogImageUrl = ogImage ? `${BASE_URL}${ogImage}` : DEFAULT_OG_IMAGE;
+
+  // Les balises écrites au build (scripts/prerender-head.mjs) servent au premier
+  // chargement. Dès que ce composant pose les siennes, on les retire : deux
+  // canonical différents sur une page, et Google n'en suit aucun.
+  // Le titre reste, pour les pages de compte et d'admin qui n'ont pas ce composant.
+  useEffect(() => {
+    document.querySelectorAll('[data-seo-static]:not(title)').forEach((tag) => tag.remove());
+  }, []);
 
   return (
     <Helmet>

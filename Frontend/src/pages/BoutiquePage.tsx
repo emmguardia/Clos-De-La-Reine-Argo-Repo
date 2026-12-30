@@ -1,3 +1,4 @@
+import { structuredDataImages } from '../utils/structuredData';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
@@ -68,7 +69,7 @@ export default function BoutiquePage() {
             "@type": "Product",
             "name": product.name,
             ...(product.briefDescription ? { "description": product.briefDescription } : {}),
-            "image": `https://closdelareine.com${product.image}`,
+            ...structuredDataImages([product.image]),
             "offers": {
               "@type": "Offer",
               "price": product.price,

@@ -1,0 +1,39 @@
+{
+  "siteUrl": "https://leclosdelareine.com",
+  "siteName": "Clos de la Reine",
+  "ogImage": "https://leclosdelareine.com/Images/header2.webp",
+  "routes": {
+    "/": {
+      "title": "Clos de la Reine",
+      "description": "Accessoires artisanaux pour chiens — colliers, laisses et harnais faits à la main avec des matières de qualité, pour les chiens qui ont du style."
+    },
+    "/boutique": {
+      "title": "Boutique | Clos de la Reine",
+      "description": "Colliers, laisses et harnais artisanaux pour chiens — matières nobles, finitions soignées, teintes intemporelles."
+    },
+    "/galerie": {
+      "title": "Galerie | Clos de la Reine",
+      "description": "Galerie photos de nos créations artisanales pour chiens — colliers, laisses et harnais portés par nos clients."
+    },
+    "/faq": {
+      "title": "FAQ | Clos de la Reine",
+      "description": "Réponses à vos questions sur nos produits artisanaux pour chiens — matières, entretien, commandes, livraison."
+    },
+    "/contact": {
+      "title": "Contact | Clos de la Reine",
+      "description": "Contactez Clos de la Reine pour toute question sur nos créations artisanales pour chiens."
+    },
+    "/cgv": {
+      "title": "Conditions Générales de Vente | Clos de la Reine",
+      "description": "Conditions générales de vente de la boutique Le Clos de la Reine — accessoires artisanaux pour chiens."
+    },
+    "/mentions-legales": {
+      "title": "Mentions Légales | Clos de la Reine",
+      "description": "Mentions légales du site Le Clos de la Reine — éditeur, hébergeur et informations légales."
+    },
+    "/politique-confidentialite": {
+      "title": "Politique de Confidentialité | Clos de la Reine",
+      "description": "Politique de confidentialité et traitement des données personnelles — Le Clos de la Reine."
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { structuredDataImages } from '../utils/structuredData';
 import { X, ChevronLeft, ChevronRight, Heart, ShoppingCart, ChevronDown, Check, Scissors, Lock, Truck } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Helmet } from 'react-helmet-async';
@@ -78,7 +79,7 @@ function ProductModalBody({
     '@type': 'Product',
     name: product.name,
     ...(product.briefDescription ? { description: product.briefDescription } : {}),
-    image: images.map((img) => img.startsWith('http') ? img : `${BASE_URL}${img}`),
+    ...structuredDataImages(images),
     brand: { '@type': 'Brand', name: 'Clos de la Reine' },
     category: product.category,
     offers: {

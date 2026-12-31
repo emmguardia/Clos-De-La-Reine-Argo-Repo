@@ -1768,7 +1768,12 @@ app.delete('/api/favorites/:productId', authenticateToken, async (req, res) => {
 });
 
 const ORDER_SHIPPING = 5.9;
-const ORDER_FEES_TAUX = 0.019;
+
+/** Total d'une liste d'articles, livraison comprise. */
+function totalWithShipping(items, shippingAmount) {
+  const cents = items.reduce((sum, i) => sum + Math.round(i.price * 100) * i.quantity, 0);
+  return (cents + Math.round((shippingAmount ?? ORDER_SHIPPING) * 100)) / 100;
+}
 
 app.post('/api/orders', authenticateToken, async (req, res) => {
   try {
@@ -1823,8 +1828,9 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
     }
 
     const shippingAmount = ORDER_SHIPPING;
-    const feesAmount = Math.round((subtotal + shippingAmount) * ORDER_FEES_TAUX * 100) / 100;
-    const total = Math.round((subtotal + shippingAmount + feesAmount) * 100) / 100;
+    // Pas de frais de paiement ajoutés : en France, on ne peut pas les faire payer au client.
+    const feesAmount = 0;
+    const total = Math.round((subtotal + shippingAmount) * 100) / 100;
 
     let validatedPromoCode = null;
     if (promoCode && typeof promoCode === 'string' && promoCode.trim() !== '') {
@@ -1993,6 +1999,7 @@ app.get('/api/orders/admin', authenticateAdmin, async (req, res) => {
         dogInfo: order.dogInfo,
         notes: order.notes,
         total: order.total,
+        shippingAmount: order.shippingAmount,
         status: order.status,
         counterProposal: order.counterProposal,
         paymentInfo: order.paymentInfo,
@@ -2111,19 +2118,19 @@ app.put('/api/orders/:id/status', authenticateAdmin, async (req, res) => {
       values.push(rejectionReason);
     }
     if (status === 'pending_validation' && counterProposal) {
+      const proposal = await validateCounterProposal(counterProposal, order.shippingAmount);
+      if (!proposal) {
+        return res.status(400).json({ error: 'Proposition invalide : vérifiez les produits et les quantités' });
+      }
       updates.push('counter_proposal = ?');
-      values.push(toJson({
-        items: counterProposal.items,
-        total: counterProposal.total,
-        message: counterProposal.message || '',
-        proposedAt: new Date()
-      }));
+      values.push(toJson({ ...proposal, proposedAt: new Date() }));
       values[0] = 'pending_counter_proposal';
     }
     if (status === 'validated') {
       if (order.counterProposal) {
         itemsToReplace = order.counterProposal.items;
-        updates.push('total = ?');
+        // Le total de la proposition comprend la livraison et aucun frais.
+        updates.push('total = ?', 'fees_amount = 0');
         values.push(order.counterProposal.total);
       }
       updates.push('counter_proposal = NULL');
@@ -2170,11 +2177,11 @@ app.put('/api/orders/:id/status', authenticateAdmin, async (req, res) => {
 });
 
 /**
- * Contrôle la contre-proposition d'un client : produits existants, quantités et
- * prix plausibles, total recalculé ici. Un total envoyé par le navigateur
+ * Contrôle une contre-proposition (client ou admin) : produits existants, quantités
+ * et prix plausibles, total recalculé ici, livraison comprise. Un total envoyé par le navigateur
  * deviendrait sinon le prix de la commande dès sa validation par l'admin.
  */
-async function validateCounterProposal(proposal) {
+async function validateCounterProposal(proposal, shippingAmount) {
   const items = proposal?.items;
   if (!Array.isArray(items) || items.length === 0 || items.length > 50) return null;
   const valid = items.every(i => i && Number.isInteger(i.productId)
@@ -2186,13 +2193,12 @@ async function validateCounterProposal(proposal) {
   const found = await query(`SELECT id FROM products WHERE id IN (${placeholders(ids.length)})`, ids);
   if (found.length !== ids.length) return null;
 
-  const cents = items.reduce((sum, i) => sum + Math.round(i.price * 100) * i.quantity, 0);
   return {
     items: items.map(i => ({
       productId: i.productId, quantity: i.quantity, price: i.price,
       size: typeof i.size === 'string' ? i.size.slice(0, 50) : null,
     })),
-    total: cents / 100,
+    total: totalWithShipping(items, shippingAmount),
     message: typeof proposal.message === 'string' ? proposal.message.slice(0, 2000) : '',
   };
 }
@@ -2213,7 +2219,7 @@ app.put('/api/orders/:id/counter-proposal', authenticateToken, async (req, res) 
     if (accept) {
       await transaction(async (conn) => {
         await conn.query(
-          "UPDATE orders SET total = ?, status = 'validated', counter_proposal = NULL, updated_at = NOW(3) WHERE id = ?",
+          "UPDATE orders SET total = ?, fees_amount = 0, status = 'validated', counter_proposal = NULL, updated_at = NOW(3) WHERE id = ?",
           [order.counterProposal.total, req.params.id]
         );
         await replaceOrderItems(conn, req.params.id, order.counterProposal.items);
@@ -2229,7 +2235,7 @@ app.put('/api/orders/:id/counter-proposal', authenticateToken, async (req, res) 
       }
       res.json({ message: 'Contre-proposition acceptée', status: 'validated' });
     } else if (newProposal) {
-      const proposal = await validateCounterProposal(newProposal);
+      const proposal = await validateCounterProposal(newProposal, order.shippingAmount);
       if (!proposal) {
         return res.status(400).json({ error: 'Proposition invalide : vérifiez les produits et les quantités' });
       }

@@ -9,7 +9,6 @@ import { sanitizeInput, sanitizeDescription, sanitizeEmail, sanitizePhone, getTo
 
 const API_URL = (import.meta.env?.VITE_API_URL as string) || '';
 const SHIPPING_LA_POSTE = 5.9;
-const FRAIS_TAUX = 0.019;
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
@@ -130,9 +129,7 @@ export default function CheckoutPage() {
 
   const subtotal = cartProducts.reduce((sum, item) => sum + (item.unitPrice * item.quantity), 0);
   const shippingAmount = SHIPPING_LA_POSTE;
-  const beforeFees = subtotal + shippingAmount;
-  const feesAmount = Math.round(beforeFees * FRAIS_TAUX * 100) / 100;
-  const total = Math.round((beforeFees + feesAmount) * 100) / 100;
+  const total = Math.round((subtotal + shippingAmount) * 100) / 100;
 
   const canProceedToStep2 = formData.firstName && formData.lastName && formData.email && formData.phone;
 
@@ -176,8 +173,7 @@ export default function CheckoutPage() {
           },
           notes: additionalInfo,
           total,
-          shippingAmount,
-          feesAmount
+          shippingAmount
         })
       });
 
@@ -596,10 +592,6 @@ export default function CheckoutPage() {
                 <div className="flex justify-between text-sm text-gray-600">
                   <span>Livraison (La Poste)</span>
                   <span>{shippingAmount.toFixed(2)} €</span>
-                </div>
-                <div className="flex justify-between text-sm text-gray-600">
-                  <span>TVA et frais applicables (1,9 %)</span>
-                  <span>{feesAmount.toFixed(2)} €</span>
                 </div>
                 <div className="flex justify-between text-xl font-light text-gray-900 pt-2">
                   <span>Total</span>

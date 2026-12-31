@@ -7,11 +7,14 @@ import { safeJsonResponse, getTokenFromStorage } from '../utils/security';
 
 const API_URL = (import.meta.env?.VITE_API_URL as string) || '';
 
+const SHIPPING_LA_POSTE = 5.9;
+
 interface OrderItem { productId: number; quantity: number; price: number }
 interface CounterOrder {
   id: string;
   status?: string;
   total: number;
+  shippingAmount?: number | null;
   items: OrderItem[];
   counterProposal?: { items: OrderItem[]; total: number; message?: string };
 }
@@ -70,6 +73,9 @@ export default function CounterProposalPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 
+  const shipping = order?.shippingAmount ?? SHIPPING_LA_POSTE;
+  const newTotal = newProposal.items.reduce((sum, item) => sum + (item.price * item.quantity), 0) + shipping;
+
   const handleAccept = async () => {
     if (!order?.counterProposal) {
       setError('Aucune contre-proposition disponible à accepter');
@@ -117,7 +123,6 @@ export default function CounterProposalPage() {
         return;
       }
 
-      const total = newProposal.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
       const response = await fetch(`${API_URL}/api/orders/${orderId}/counter-proposal`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -126,7 +131,7 @@ export default function CounterProposalPage() {
           accept: false,
           newProposal: {
             items: newProposal.items,
-            total,
+            total: newTotal,
             message: newProposal.message
           }
         })
@@ -198,7 +203,7 @@ export default function CounterProposalPage() {
                 </div>
               ))}
             </div>
-            <p className="text-lg font-medium text-blue-900">Total: {order.counterProposal.total.toFixed(2)}€</p>
+            <p className="text-lg font-medium text-blue-900">Total: {order.counterProposal.total.toFixed(2)}€, livraison comprise</p>
             {order.counterProposal.message && (
               <div className="mt-4 p-3 bg-white rounded border border-blue-200">
                 <p className="text-sm text-blue-800">{order.counterProposal.message}</p>
@@ -286,7 +291,7 @@ export default function CounterProposalPage() {
             {newProposal.items.length > 0 && (
               <div className="p-3 bg-gray-50 rounded-lg">
                 <p className="text-sm font-medium">
-                  Total: {newProposal.items.reduce((sum, item) => sum + (item.price * item.quantity), 0).toFixed(2)}€
+                  Total: {newTotal.toFixed(2)}€, livraison comprise ({shipping.toFixed(2)}€)
                 </p>
               </div>
             )}

@@ -10,7 +10,6 @@ import { sanitizeDescription, sanitizeEmail, sanitizePhone, getTokenFromStorage,
 const API_URL = (import.meta.env?.VITE_API_URL as string) || '';
 const ADRESSE_API = 'https://api-adresse.data.gouv.fr/search';
 const SHIPPING_LA_POSTE = 5.9;
-const FRAIS_TAUX = 0.019;
 const STRIPE_PUBLISHABLE_KEY_ENV = import.meta.env?.VITE_STRIPE_PUBLISHABLE_KEY as string | undefined;
 
 interface OrderItem { productId: number; quantity: number; price: number }
@@ -765,16 +764,13 @@ export default function PaymentPage() {
                   </div>
                 ))}
               </div>
-              {/* Toujours afficher le détail des frais (livraison + TVA/frais) */}
+              {/* Toujours afficher le détail des frais (livraison, et frais des anciennes commandes) */}
               {(() => {
                 const subtotal = order.items.reduce((s, i) => s + i.price * i.quantity, 0);
                 const shipping = typeof order.shippingAmount === 'number' && order.shippingAmount >= 0
                   ? order.shippingAmount
                   : SHIPPING_LA_POSTE;
-                const beforeFees = subtotal + shipping;
-                const fees = typeof order.feesAmount === 'number' && order.feesAmount >= 0
-                  ? order.feesAmount
-                  : Math.round(beforeFees * FRAIS_TAUX * 100) / 100;
+                const fees = order.feesAmount ?? 0;
                 return (
                   <div className="space-y-2 mb-4 text-sm text-gray-600 border-t border-gray-200 pt-4">
                     <div className="flex justify-between">
@@ -785,10 +781,12 @@ export default function PaymentPage() {
                       <span>Livraison (La Poste)</span>
                       <span>{shipping.toFixed(2)} €</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>TVA et frais applicables (1,9 %)</span>
-                      <span>{fees.toFixed(2)} €</span>
-                    </div>
+                    {fees > 0 && (
+                      <div className="flex justify-between">
+                        <span>Frais</span>
+                        <span>{fees.toFixed(2)} €</span>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

@@ -7,6 +7,8 @@ import { safeJsonResponse } from '../utils/security';
 
 const API_URL = (import.meta.env?.VITE_API_URL as string) || '';
 
+const SHIPPING_LA_POSTE = 5.9;
+
 interface Order {
   id: string;
   orderNumber?: string;
@@ -23,6 +25,7 @@ interface Order {
   };
   notes?: string;
   total: number;
+  shippingAmount?: number | null;
   status: string;
   counterProposal?: {
     items: Array<{ productId: number; quantity: number; price: number }>;
@@ -51,6 +54,8 @@ export default function OrdersAdminPage() {
     items: [] as Array<{ productId: number; quantity: number; price: number }>,
     message: ''
   });
+  const proposalShipping = selectedOrder?.shippingAmount ?? SHIPPING_LA_POSTE;
+  const proposalTotal = counterProposal.items.reduce((sum, item) => sum + (item.price * item.quantity), 0) + proposalShipping;
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -145,7 +150,6 @@ export default function OrdersAdminPage() {
           body: JSON.stringify({ status: 'rejected', rejectionReason }),
         });
       } else if (action === 'counter') {
-        const total = counterProposal.items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
         response = await fetch(`${API_URL}/api/orders/${selectedOrder.id}/status`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -154,7 +158,7 @@ export default function OrdersAdminPage() {
             status: 'pending_validation',
             counterProposal: {
               items: counterProposal.items,
-              total,
+              total: proposalTotal,
               message: counterProposal.message,
             },
           }),
@@ -455,7 +459,7 @@ export default function OrdersAdminPage() {
                 </div>
               ))}
             </div>
-            <p className="text-sm font-medium text-blue-900 mb-2">Total: {order.counterProposal.total.toFixed(2)}€</p>
+            <p className="text-sm font-medium text-blue-900 mb-2">Total: {order.counterProposal.total.toFixed(2)}€, livraison comprise</p>
             {order.counterProposal.message && (
               <p className="text-sm text-blue-700 mt-2 p-2 bg-white/50 rounded-lg">{order.counterProposal.message}</p>
             )}
@@ -956,7 +960,7 @@ export default function OrdersAdminPage() {
                   {counterProposal.items.length > 0 && (
                     <div className="p-3 bg-gray-50 rounded-lg">
                       <p className="text-sm font-medium">
-                        Total: {counterProposal.items.reduce((sum, item) => sum + (item.price * item.quantity), 0).toFixed(2)}€
+                        Total: {proposalTotal.toFixed(2)}€, livraison comprise ({proposalShipping.toFixed(2)}€)
                       </p>
                     </div>
                   )}

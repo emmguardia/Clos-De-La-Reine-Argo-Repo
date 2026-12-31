@@ -2033,6 +2033,9 @@ async function buildOrderEmailData(order, { withContact = false, withNames = tru
     orderData.shippingAddress = ship;
     orderData.customerEmail = ship.email || user?.email || '';
     orderData.customerPhone = ship.phone || '';
+    // Sans ces frais, le service de factures juge le total incohérent et refuse l'envoi.
+    orderData.feesCost = Number(order.feesAmount) || 0;
+    if (order.paymentInfo?.paidAt) orderData.paidAt = order.paymentInfo.paidAt;
   }
   return { orderData, clientEmail: ship.email || user?.email };
 }
